@@ -17,7 +17,11 @@ from monitoring.spark_listener import ProgressFileListener
 
 logger = logging.getLogger(__name__)
 
-ROCKSDB_PROVIDER = "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider"
+JVM_OPTIONS = "-XX:-DontCompileHugeMethods -XX:+UseG1GC"
+STATE_STORE_PROVIDERS = {
+    "hdfs": "org.apache.spark.sql.execution.streaming.state.HDFSBackedStateStoreProvider",
+    "rocksdb": "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider",
+}
 
 
 def build_spark(
@@ -34,8 +38,10 @@ def build_spark(
         "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         "spark.sql.session.timeZone": "UTC",
         "spark.sql.shuffle.partitions": str(streaming.shuffle_partitions),
-        # RocksDB keeps de-duplication / aggregation state off the JVM heap.
-        "spark.sql.streaming.stateStore.providerClass": ROCKSDB_PROVIDER,
+        # The provider is recorded in the checkpoint: changing it requires new checkpoints.
+        "spark.sql.streaming.stateStore.providerClass": STATE_STORE_PROVIDERS[
+            streaming.state_store
+        ],
         "spark.sql.streaming.stateStore.rocksdb.changelogCheckpointing.enabled": "true",
         "spark.sql.streaming.metricsEnabled": "true",
         "spark.scheduler.mode": "FAIR",
@@ -50,10 +56,19 @@ def build_spark(
         # Delta reconstructs table snapshots with 50 partitions by default; for streaming
         # tables that commit every second this dominates micro-batch latency.
         "spark.databricks.delta.snapshotPartitions": "2",
-        "spark.databricks.delta.properties.defaults.checkpointInterval": "20",
+        "spark.databricks.delta.properties.defaults.checkpointInterval": "100",
+        "spark.databricks.delta.writeChecksumFile.enabled": "false",
+        # Plan strings are rendered for the SQL UI on every micro-batch; cap their size.
+        "spark.sql.maxPlanStringLength": "8192",
         "spark.serializer": "org.apache.spark.serializer.KryoSerializer",
         "spark.sql.adaptive.enabled": "false",
         "spark.locality.wait": "0s",
+        # The validation/normalisation projection generates Java methods > 8 KB of
+        # bytecode. HotSpot never JIT-compiles such methods by default
+        # (DontCompileHugeMethods), so they would run interpreted on every row: measured
+        # ~3k rows/s/executor instead of >50k. Allow the JIT to compile them.
+        "spark.driver.extraJavaOptions": JVM_OPTIONS,
+        "spark.executor.extraJavaOptions": JVM_OPTIONS,
     }
     if streaming.driver_host:
         conf["spark.driver.host"] = streaming.driver_host

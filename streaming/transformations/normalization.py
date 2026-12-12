@@ -52,12 +52,23 @@ def normalize_events(valid_df: DataFrame, late_threshold_seconds: int) -> DataFr
 
 
 def deduplicate_events(df: DataFrame, watermark: str) -> DataFrame:
-    """Drop duplicate ``event_id``s seen within the event-time watermark.
+    """Drop duplicate ``event_id``s that reach the platform within ``watermark`` of each other.
 
-    ``dropDuplicatesWithinWatermark`` (Spark >= 3.5) keeps state for each event_id only
-    until the watermark passes, bounding state size. Records arriving later than the
-    watermark are dropped by Spark and reported as ``numRowsDroppedByWatermark``.
+    The watermark is defined on **ingestion time** (broker ``LogAppendTime``), not on
+    event time:
+
+    * duplicates come from producer retries and client re-sends, which arrive at the
+      broker shortly after the first copy, so a short ingestion-time horizon catches them;
+    * ingestion time is (near) monotonic, so no record is ever "late" for this operator:
+      late *event-time* data is never silently dropped by de-duplication (it is flagged
+      ``is_late`` and handled by the Gold watermark instead);
+    * state is bounded by ``rate x watermark`` keys (e.g. 8,700 ev/s x 2 min ~ 1M keys),
+      instead of growing with event-time skew. A 10-minute event-time watermark kept
+      3.3M RocksDB keys at 5k ev/s and made de-duplication the slowest Silver stage.
+
+    Two copies separated by more than ``watermark`` of ingestion time are both kept.
+    ``dropDuplicatesWithinWatermark`` requires Spark >= 3.5.
     """
     if not df.isStreaming:  # batch re-processing / backfills: plain de-duplication
         return df.dropDuplicates(["event_id"])
-    return df.withWatermark("event_time", watermark).dropDuplicatesWithinWatermark(["event_id"])
+    return df.withWatermark("ingestion_time", watermark).dropDuplicatesWithinWatermark(["event_id"])

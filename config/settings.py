@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,7 +45,7 @@ class KafkaSettings(BaseSettings):
     replication_factor: int = Field(default=1, ge=1)
     retention_hours: int = Field(default=24, ge=1)
     acks: str = "all"
-    linger_ms: int = Field(default=5, ge=0, le=1000)
+    linger_ms: int = Field(default=25, ge=0, le=1000)
     batch_size_bytes: int = Field(default=262144, ge=1024)
     compression_type: str = "lz4"
     delivery_timeout_ms: int = Field(default=120000, ge=1000)
@@ -142,18 +143,24 @@ class StreamingSettings(BaseSettings):
     ingest_cores_max: int = Field(default=6, ge=1)
     analytics_cores_max: int = Field(default=4, ge=1)
     shuffle_partitions: int = Field(default=6, ge=1)
+    # State store for stateful operators: "hdfs" keeps state in executor memory (fast
+    # commits, state must fit in the heap); "rocksdb" keeps it off-heap on local disk
+    # (larger state, higher per-batch commit cost).
+    state_store: Literal["hdfs", "rocksdb"] = "hdfs"
 
     starting_offsets: str = "earliest"
     fail_on_data_loss: bool = True
     max_offsets_per_trigger: int = Field(default=200000, ge=1)
 
+    # Silver is the latency-critical path; Bronze/quarantine archive at a slower cadence.
     ingest_trigger: str = "1 second"
-    gold_trigger: str = "10 seconds"
-    anomaly_trigger: str = "5 seconds"
+    bronze_trigger: str = "5 seconds"
+    gold_trigger: str = "20 seconds"
+    anomaly_trigger: str = "10 seconds"
 
-    # Silver de-duplication keeps state for this long in event time; events later than
-    # this (relative to the max event time seen) are dropped and counted by Spark.
-    dedup_watermark: str = "10 minutes"
+    # Silver de-duplication horizon, in ingestion time (see deduplicate_events): copies of
+    # an event_id that reach Kafka within this interval of each other are dropped.
+    dedup_watermark: str = "2 minutes"
     # Gold windows are finalised once the watermark passes the window end.
     gold_watermark: str = "30 seconds"
     late_event_threshold: str = "10 seconds"
@@ -166,6 +173,7 @@ class StreamingSettings(BaseSettings):
 
     @field_validator(
         "ingest_trigger",
+        "bronze_trigger",
         "gold_trigger",
         "anomaly_trigger",
         "dedup_watermark",

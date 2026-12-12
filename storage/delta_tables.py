@@ -31,6 +31,9 @@ from streaming.schemas.events import (
 logger = logging.getLogger(__name__)
 
 _COMMON_PROPERTIES = {
+    # Streaming tables commit every few seconds: a Delta checkpoint (full snapshot
+    # rewrite) every 100 commits instead of 10 removes most commit-latency spikes.
+    "delta.checkpointInterval": "100",
     "delta.logRetentionDuration": "interval 7 days",
     "delta.deletedFileRetentionDuration": "interval 7 days",
 }

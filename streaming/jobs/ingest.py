@@ -60,7 +60,7 @@ def start_ingest_queries(spark: SparkSession, settings: Settings) -> list[Stream
             decoded.writeStream.queryName("bronze_ingest")
             .option("checkpointLocation", raw_checkpoint)
             .foreachBatch(raw_writer)
-            .trigger(**trigger)
+            .trigger(processingTime=streaming.bronze_trigger)
             .start()
         ),
     )
@@ -78,6 +78,7 @@ def start_ingest_queries(spark: SparkSession, settings: Settings) -> list[Stream
         txn_app_id=stable_txn_app_id(silver_checkpoint, "silver_events"),
         commit_log=lake.metrics_root / "silver_commits.jsonl",
         bucket_ms=settings.monitoring.latency_bucket_ms,
+        scheduler_pool="silver",
     )
     silver = start_in_pool(
         spark,

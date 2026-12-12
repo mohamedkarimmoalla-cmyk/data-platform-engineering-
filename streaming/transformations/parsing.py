@@ -55,4 +55,9 @@ def parse_events(decoded_df: DataFrame) -> DataFrame:
     )
     # Keep every decoded column except the key (e.g. batch-context columns added upstream).
     carried = [c for c in decoded_df.columns if c != "kafka_key"]
-    return decoded_df.withColumn("payload", parsed).select(*carried, "payload.*")
+    # ``select("payload.*")`` would let the optimizer inline ``from_json`` into every field
+    # access (CollapseProject treats struct-field extraction as free), so each row was
+    # parsed ~28 times (measured on the optimized plan; it dominated executor CPU).
+    # A generator is an optimisation barrier: ``inline(array(struct))`` parses exactly
+    # once and expands the struct fields as top-level columns (one output row per input).
+    return decoded_df.select(*carried, F.inline(F.array(parsed)))
