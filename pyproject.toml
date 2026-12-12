@@ -1,0 +1,40 @@
+[project]
+name = "real-time-event-intelligence"
+version = "1.0.0"
+description = "Real-Time Big Data Streaming Platform built with Apache Kafka, Spark Structured Streaming, Delta Lake, Python, and Docker."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["data", "benchmarks/results"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "PL"]
+ignore = [
+    "PLR0913",  # Spark helpers legitimately take many parameters
+    "PLR2004",  # magic numbers are fine in generators / tests
+    "PLR0915",
+    "PLR0912",
+    "N812",     # `import pyspark.sql.functions as F` is the PySpark convention
+    "RUF012",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004", "S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["config", "producers", "streaming", "storage", "monitoring", "dashboard", "benchmarks", "scripts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "spark: requires a JVM + PySpark with Delta/Kafka jars (runs in the platform container)",
+    "kafka: requires a reachable Kafka broker (KAFKA_BOOTSTRAP_SERVERS)",
+    "recovery: orchestrates Docker Compose services (slow, host-side)",
+]
+timeout = 600
+filterwarnings = ["ignore::DeprecationWarning"]

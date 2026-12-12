@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment
+.env
+
+# Local runtime data (lakehouse, checkpoints, metrics)
+data/*
+!data/README.md
+!data/samples/
+spark-warehouse/
+metastore_db/
+derby.log
+*.log
+
+# Benchmark scratch output (curated reports are committed under benchmarks/results/)
+benchmarks/results/**/raw_*.jsonl
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

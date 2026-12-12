@@ -1,0 +1,227 @@
+name: reti
+
+# Shared definition of the platform image (built once from docker/Dockerfile).
+x-platform: &platform
+  image: reti-platform:1.0.0
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  env_file:
+    - path: .env
+      required: false
+  environment: &platform-env
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    LAKEHOUSE_ROOT: /data
+    STREAMING_SPARK_MASTER: ${STREAMING_SPARK_MASTER:-spark://spark-master:7077}
+    MONITORING_SPARK_MASTER_UI: http://spark-master:8080
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  volumes:
+    - lakehouse:/data
+  networks: [platform]
+
+services:
+  # --------------------------------------------------------------------------- Kafka
+  kafka:
+    image: apache/kafka:3.8.1
+    hostname: kafka
+    ports:
+      - "9094:9094"
+    environment:
+      CLUSTER_ID: "rEtI-kraft-cluster-01"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 6
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 1536m }
+    networks: [platform]
+    restart: unless-stopped
+
+  kafka-init:
+    <<: *platform
+    command: ["python", "-m", "producers.topics"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    restart: "no"
+
+  # --------------------------------------------------------------------------- Spark cluster
+  spark-master:
+    <<: *platform
+    hostname: spark-master
+    command: ["spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/json/ > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768m }
+    restart: unless-stopped
+
+  spark-worker:
+    <<: *platform
+    hostname: spark-worker
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077",
+              "--cores", "${SPARK_WORKER_CORES:-10}",
+              "--memory", "${SPARK_WORKER_MEMORY:-3g}",
+              "--webui-port", "8081", "--work-dir", "/tmp/spark-work"]
+    ports:
+      - "8081:8081"
+    depends_on:
+      spark-master: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/json/ > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "8.0", memory: 3584m }
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------- Streaming drivers
+  stream-ingest:
+    <<: *platform
+    hostname: stream-ingest
+    command: ["python", "-m", "streaming.jobs.ingest"]
+    environment:
+      <<: *platform-env
+      STREAMING_DRIVER_HOST: stream-ingest
+    ports:
+      - "4040:4040"
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      spark-worker: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "monitoring.healthcheck", "--queries", "bronze_ingest,silver_events"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 2g }
+    restart: unless-stopped
+
+  stream-analytics:
+    <<: *platform
+    hostname: stream-analytics
+    command: ["python", "-m", "streaming.jobs.analytics"]
+    environment:
+      <<: *platform-env
+      STREAMING_DRIVER_HOST: stream-analytics
+    ports:
+      - "4041:4040"
+    depends_on:
+      stream-ingest: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-m", "monitoring.healthcheck", "--queries", "anomaly_detection"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 2g }
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------- Producers & UI
+  producer:
+    <<: *platform
+    command: ["python", "-m", "producers.run",
+              "--rate", "${PRODUCER_RATE:-500}",
+              "--late-ratio", "${PRODUCER_LATE_RATIO:-0.02}",
+              "--duplicate-ratio", "${PRODUCER_DUPLICATE_RATIO:-0.01}",
+              "--malformed-ratio", "${PRODUCER_MALFORMED_RATIO:-0.002}",
+              "--anomaly-ratio", "${PRODUCER_ANOMALY_RATIO:-0.002}",
+              "--name", "demo-producer"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    stop_grace_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 384m }
+    restart: unless-stopped
+
+  dashboard:
+    <<: *platform
+    command: ["streamlit", "run", "dashboard/app.py",
+              "--server.port", "8501", "--server.address", "0.0.0.0",
+              "--server.headless", "true", "--browser.gatherUsageStats", "false"]
+    ports:
+      - "8501:8501"
+    depends_on:
+      kafka: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8501/_stcore/health > /dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits: { memory: 1g }
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------- On-demand tools
+  tests:
+    <<: *platform
+    profiles: ["test"]
+    command: ["pytest", "-m", "not recovery", "tests"]
+    environment:
+      <<: *platform-env
+      LAKEHOUSE_ROOT: /tmp/test-lakehouse
+      STREAMING_SPARK_MASTER: local[2]
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  benchmark:
+    <<: *platform
+    profiles: ["bench"]
+    command: ["python", "-m", "benchmarks.run_benchmark", "--help"]
+    volumes:
+      - lakehouse:/data
+      - ./benchmarks/results:/app/benchmarks/results
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  tools:
+    <<: *platform
+    profiles: ["tools"]
+    command: ["python", "-c", "print('use: docker compose run --rm tools <command>')"]
+
+volumes:
+  kafka-data:
+  lakehouse:
+
+networks:
+  platform:
+    name: reti-platform

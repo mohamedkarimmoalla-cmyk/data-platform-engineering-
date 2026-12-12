@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- FAIR scheduler pools: each streaming query runs in its own pool so a heavy query
+     (e.g. Silver de-duplication) cannot starve a light one (e.g. quarantine). The
+     latency-critical Silver pool gets a larger weight. -->
+<allocations>
+  <pool name="silver"><schedulingMode>FIFO</schedulingMode><weight>3</weight><minShare>2</minShare></pool>
+  <pool name="bronze"><schedulingMode>FIFO</schedulingMode><weight>2</weight><minShare>1</minShare></pool>
+  <pool name="quarantine"><schedulingMode>FIFO</schedulingMode><weight>1</weight><minShare>0</minShare></pool>
+  <pool name="anomaly_detection"><schedulingMode>FIFO</schedulingMode><weight>2</weight><minShare>1</minShare></pool>
+  <pool name="gold_anomaly_summary"><schedulingMode>FIFO</schedulingMode><weight>1</weight><minShare>0</minShare></pool>
+</allocations>

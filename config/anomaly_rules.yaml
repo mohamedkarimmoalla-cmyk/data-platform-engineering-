@@ -1,0 +1,66 @@
+# Anomaly detection configuration.
+#
+# Two detector families run on every Silver micro-batch:
+#   * threshold  - static business/physical limits per (scenario, metric)
+#   * zscore     - deviation from a rolling per-source baseline (mean / std)
+#
+# Severity order: low < medium < high < critical
+
+zscore:
+  default:
+    medium: 3.0          # |z| >= 3.0  -> medium
+    high: 4.5            # |z| >= 4.5  -> high
+    critical: 6.0        # |z| >= 6.0  -> critical
+    min_observations: 30 # baseline warm-up before z-scores are trusted
+    max_effective_count: 500   # rolling window size (older history is decayed)
+    min_std: 0.0001
+  overrides:
+    # Transaction amounts are heavy-tailed: require a stronger deviation.
+    finance:
+      medium: 4.0
+      high: 6.0
+      critical: 9.0
+    # Request latencies are log-normal; same reasoning.
+    app:
+      medium: 3.5
+      high: 5.0
+      critical: 8.0
+
+thresholds:
+  - scenario: iot
+    metric: temperature_c
+    max: 60.0
+    min: -30.0
+    severity: critical
+    description: Temperature outside the physical operating range of the sensor
+  - scenario: iot
+    metric: humidity_pct
+    max: 100.0
+    min: 5.0
+    severity: high
+    description: Humidity outside plausible range (possible sensor fault)
+  - scenario: infra
+    metric: cpu_pct
+    max: 95.0
+    severity: high
+    description: CPU saturation
+  - scenario: infra
+    metric: memory_pct
+    max: 97.0
+    severity: high
+    description: Memory exhaustion risk
+  - scenario: infra
+    metric: disk_latency_ms
+    max: 250.0
+    severity: medium
+    description: Disk latency degradation
+  - scenario: finance
+    metric: amount_usd
+    max: 10000.0
+    severity: high
+    description: Transaction amount above single-transaction review limit
+  - scenario: app
+    metric: response_time_ms
+    max: 5000.0
+    severity: high
+    description: API response time above SLO hard limit
