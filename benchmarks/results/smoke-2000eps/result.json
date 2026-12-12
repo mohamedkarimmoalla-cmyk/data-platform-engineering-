@@ -1,0 +1,135 @@
+{
+  "run_id": "smoke-2000eps",
+  "timestamp_utc": "2026-12-12T16:53:51+00:00",
+  "workload": {
+    "target_rate_eps": 2000.0,
+    "duration_s": 60.0,
+    "warmup_s": 20.0,
+    "scenarios": [
+      "iot",
+      "app",
+      "finance",
+      "infra"
+    ],
+    "producer_workers": 1,
+    "avg_event_size_bytes": 386.9,
+    "late_duplicate_malformed_ratios": [
+      0,
+      0,
+      0
+    ]
+  },
+  "configuration": {
+    "spark_master": "spark://spark-master:7077",
+    "ingest_trigger": "1 second",
+    "bronze_trigger": "5 seconds",
+    "shuffle_partitions": 6,
+    "ingest_cores_max": 6,
+    "kafka_partitions_per_topic": 6,
+    "kafka_acks": "all",
+    "dedup_watermark": "10 minutes"
+  },
+  "host": {
+    "cpu_model": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "logical_cpus_visible": 12,
+    "memory_gb_visible": 7.4,
+    "python": "3.11.11",
+    "docker_cpus": 12,
+    "docker_memory_gb": 7.4,
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "os": "Docker Desktop",
+    "server_version": "29.7.2"
+  },
+  "producer": {
+    "sent": 119996,
+    "delivered": 119996,
+    "failed": 0,
+    "achieved_rate_eps": 1999.3,
+    "error_rate": 0.0
+  },
+  "pipeline": {
+    "steady_state_window_s": 42.5,
+    "steady_state_rows": 919,
+    "steady_state_throughput_eps": 21.6,
+    "steady_state_batches": 1,
+    "batch_duration_s_avg": 22.25,
+    "batch_duration_s_max": 22.25,
+    "rows_committed_whole_run": 119996,
+    "drained": true,
+    "drain_seconds_after_load": 49.5
+  },
+  "latency_ms": {
+    "steady_state": {
+      "count": 919,
+      "p50_ms": 24740.0,
+      "p95_ms": 25230.0,
+      "p99_ms": 25280.0,
+      "max_ms": 25290.0,
+      "mean_ms": 24737.1
+    },
+    "whole_run": {
+      "count": 119996,
+      "p50_ms": 61360.0,
+      "p95_ms": 79590.0,
+      "p99_ms": 82010.0,
+      "max_ms": 82670.0,
+      "mean_ms": 61792.0
+    }
+  },
+  "consumer_lag_events": {
+    "before_run": 0,
+    "steady_state_max": 118519,
+    "steady_state_avg": 76651,
+    "bronze_steady_state_max": 97369
+  },
+  "resources": {
+    "benchmark": {
+      "cpu_avg_pct": 70.5,
+      "cpu_max_pct": 79.8,
+      "mem_avg_mb": 75,
+      "mem_max_mb": 78
+    },
+    "dashboard": {
+      "cpu_avg_pct": 0.0,
+      "cpu_max_pct": 0.0,
+      "mem_avg_mb": 49,
+      "mem_max_mb": 51
+    },
+    "kafka": {
+      "cpu_avg_pct": 168.1,
+      "cpu_max_pct": 211.5,
+      "mem_avg_mb": 548,
+      "mem_max_mb": 636
+    },
+    "spark-master": {
+      "cpu_avg_pct": 2.2,
+      "cpu_max_pct": 10.3,
+      "mem_avg_mb": 147,
+      "mem_max_mb": 149
+    },
+    "spark-worker": {
+      "cpu_avg_pct": 545.9,
+      "cpu_max_pct": 763.2,
+      "mem_avg_mb": 2473,
+      "mem_max_mb": 2902
+    },
+    "stream-analytics": {
+      "cpu_avg_pct": 209.6,
+      "cpu_max_pct": 393.2,
+      "mem_avg_mb": 1154,
+      "mem_max_mb": 1325
+    },
+    "stream-ingest": {
+      "cpu_avg_pct": 80.0,
+      "cpu_max_pct": 387.6,
+      "mem_avg_mb": 1025,
+      "mem_max_mb": 1038
+    }
+  },
+  "targets": {
+    "throughput_target_eps": 8700.0,
+    "p95_target_ms": 3800.0,
+    "throughput_met": false,
+    "p95_met": false
+  }
+}
