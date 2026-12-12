@@ -9,7 +9,6 @@ Percentiles report the *upper* edge of the bucket, i.e. they never understate la
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Mapping
 
 Histogram = dict[int, int]
@@ -62,7 +61,18 @@ def summarize(histogram: Mapping[int, int], bucket_ms: int) -> dict[str, float |
     }
 
 
-def shift_histogram(histogram: dict[int, int], elapsed_ms: int, bucket_ms: int) -> dict[int, int]:
-    """Shift a ``t0``-relative histogram to ``t0 + elapsed_ms`` (conservative rounding)."""
-    shift = math.ceil(max(elapsed_ms, 0) / bucket_ms)
-    return {bucket + shift: count for bucket, count in histogram.items()}
+def latency_histogram(
+    produced_buckets: dict[int, int], commit_ms: int, bucket_ms: int
+) -> dict[int, int]:
+    """Convert counts per absolute ``produced_time`` bucket into latency buckets.
+
+    ``produced_buckets`` maps ``floor(produced_ms / bucket_ms)`` to an event count. Events
+    of a bucket starting at ``b`` have a true latency in ``(commit - b - bucket, commit - b]``;
+    they are recorded in the bucket of the upper bound, so the histogram never understates
+    latency and overstates it by at most one bucket.
+    """
+    histogram: dict[int, int] = {}
+    for produced_bucket, count in produced_buckets.items():
+        key = max(commit_ms - produced_bucket * bucket_ms, 0) // bucket_ms
+        histogram[key] = histogram.get(key, 0) + count
+    return histogram
