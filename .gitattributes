@@ -1,3 +1,7 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+
+# GitHub language statistics (linguist)
+docker-compose.yml linguist-detectable=true
+benchmarks/results/** linguist-generated=true
