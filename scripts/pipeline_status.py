@@ -1,6 +1,6 @@
 """Print a compact status of every streaming query (from listener snapshots).
 
-Usage: docker compose exec stream-ingest python -m scripts.pipeline_status
+Usage: docker compose run --rm tools python -m scripts.pipeline_status
 """
 
 from __future__ import annotations

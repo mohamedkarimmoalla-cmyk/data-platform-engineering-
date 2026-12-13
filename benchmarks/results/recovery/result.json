@@ -1,0 +1,53 @@
+{
+  "run_id": "recovery-1797156045",
+  "producer": {
+    "sent": 240001,
+    "delivered": 240001,
+    "failed": 0,
+    "valid": 232864,
+    "duplicate": 4806,
+    "malformed": 2331
+  },
+  "kafka_records": 240001,
+  "bronze": {
+    "rows": 240001,
+    "distinct_offsets": 240001
+  },
+  "silver": {
+    "rows": 232864,
+    "distinct_event_ids": 232864,
+    "duplicates": 0
+  },
+  "quarantine_rows_total": 2331,
+  "checks": {
+    "silver_no_duplicates": true,
+    "silver_complete": true,
+    "bronze_no_duplicates": true,
+    "bronze_complete": true
+  },
+  "passed": true,
+  "timeline": [
+    {
+      "t": 0.0,
+      "event": "producer started",
+      "run_id": "recovery-1797156045"
+    },
+    {
+      "t": 42.7,
+      "event": "SIGKILL stream-ingest"
+    },
+    {
+      "t": 79.9,
+      "event": "SIGKILL spark-worker"
+    },
+    {
+      "t": 122.2,
+      "event": "producer finished"
+    },
+    {
+      "t": 204.5,
+      "event": "drained=True"
+    }
+  ],
+  "drained": true
+}
