@@ -1,6 +1,18 @@
 # Single platform image used by every Python/Spark service (Spark master/worker,
 # streaming drivers, producers, dashboard, tests and benchmarks). Sharing one image
 # guarantees identical Python + Spark versions on the driver and the executors.
+
+# --- build stage: process-free Hadoop local filesystem (see docker/localfs) ------------
+FROM python:3.11.11-slim-bookworm AS localfs
+ARG HADOOP_VERSION=3.3.4
+ARG MAVEN=https://repo1.maven.org/maven2
+RUN apt-get update     && apt-get install -y --no-install-recommends openjdk-17-jdk-headless curl     && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN curl -fsSL --retry 5 -o hadoop-client-api.jar     "$MAVEN/org/apache/hadoop/hadoop-client-api/${HADOOP_VERSION}/hadoop-client-api-${HADOOP_VERSION}.jar"
+COPY docker/localfs/src ./src
+RUN javac --release 17 -cp hadoop-client-api.jar -d classes $(find src -name '*.java')     && jar cf reti-localfs.jar -C classes .
+
+# --- runtime image ----------------------------------------------------------------------
 FROM python:3.11.11-slim-bookworm
 
 ARG SPARK_VERSION=3.5.3
@@ -41,6 +53,8 @@ RUN set -eux; \
       "$MAVEN/io/delta/delta-storage/${DELTA_VERSION}/delta-storage-${DELTA_VERSION}.jar" \
     ; do curl -fsSL --retry 5 -O "$url"; done; \
     ls -1 "$JARS" | grep -E 'kafka|delta|pool2'
+
+COPY --from=localfs /build/reti-localfs.jar /usr/local/lib/python3.11/site-packages/pyspark/jars/
 
 ENV SPARK_HOME=/usr/local/lib/python3.11/site-packages/pyspark \
     PYSPARK_PYTHON=python \

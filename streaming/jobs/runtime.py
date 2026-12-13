@@ -17,7 +17,26 @@ from monitoring.spark_listener import ProgressFileListener
 
 logger = logging.getLogger(__name__)
 
-JVM_OPTIONS = "-XX:-DontCompileHugeMethods -XX:+UseG1GC"
+LOG4J2_CONFIG = Path(__file__).resolve().parents[2] / "config" / "log4j2.properties"
+JVM_OPTIONS = (
+    f"-XX:-DontCompileHugeMethods -XX:+UseG1GC -Dlog4j2.configurationFile=file:{LOG4J2_CONFIG}"
+)
+# Hadoop's local filesystem forks chmod/readlink/ls processes for most file operations when
+# the Hadoop native library is absent (it is not shipped with PySpark). The platform image
+# ships drop-in replacements doing the same through java.nio (docker/localfs).
+PROCESS_FREE_LOCAL_FS_CONF = {
+    "spark.hadoop.fs.file.impl": "org.apache.hadoop.fs.local.ProcessFreeChecksumFileSystem",
+    "spark.hadoop.fs.AbstractFileSystem.file.impl": "org.apache.hadoop.fs.local.ProcessFreeLocalFs",
+}
+LOCAL_FS_JAR = "reti-localfs.jar"
+
+
+def process_free_local_fs_available() -> bool:
+    import pyspark
+
+    return (Path(pyspark.__file__).parent / "jars" / LOCAL_FS_JAR).exists()
+
+
 STATE_STORE_PROVIDERS = {
     "hdfs": "org.apache.spark.sql.execution.streaming.state.HDFSBackedStateStoreProvider",
     "rocksdb": "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider",
@@ -70,6 +89,8 @@ def build_spark(
         "spark.driver.extraJavaOptions": JVM_OPTIONS,
         "spark.executor.extraJavaOptions": JVM_OPTIONS,
     }
+    if streaming.process_free_local_fs and process_free_local_fs_available():
+        conf.update(PROCESS_FREE_LOCAL_FS_CONF)
     if streaming.driver_host:
         conf["spark.driver.host"] = streaming.driver_host
         conf["spark.driver.bindAddress"] = "0.0.0.0"

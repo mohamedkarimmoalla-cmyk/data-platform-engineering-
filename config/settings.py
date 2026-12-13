@@ -147,6 +147,8 @@ class StreamingSettings(BaseSettings):
     # commits, state must fit in the heap); "rocksdb" keeps it off-heap on local disk
     # (larger state, higher per-batch commit cost).
     state_store: Literal["hdfs", "rocksdb"] = "hdfs"
+    # Use the process-free Hadoop local filesystem shipped in the image (docker/localfs).
+    process_free_local_fs: bool = True
 
     starting_offsets: str = "earliest"
     fail_on_data_loss: bool = True
@@ -154,9 +156,9 @@ class StreamingSettings(BaseSettings):
 
     # Silver is the latency-critical path; Bronze/quarantine archive at a slower cadence.
     ingest_trigger: str = "1 second"
-    bronze_trigger: str = "5 seconds"
-    gold_trigger: str = "20 seconds"
-    anomaly_trigger: str = "10 seconds"
+    bronze_trigger: str = "15 seconds"
+    gold_trigger: str = "30 seconds"
+    anomaly_trigger: str = "20 seconds"
 
     # Silver de-duplication horizon, in ingestion time (see deduplicate_events): copies of
     # an event_id that reach Kafka within this interval of each other are dropped.

@@ -34,8 +34,14 @@ def spark() -> Iterator[object]:
     tmp = Path(os.environ.get("SPARK_TEST_TMP", "/tmp/reti-spark-tests"))
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True, exist_ok=True)
+    from streaming.jobs.runtime import PROCESS_FREE_LOCAL_FS_CONF, process_free_local_fs_available
+
+    builder = SparkSession.builder
+    if process_free_local_fs_available():  # exercise the same filesystem as production
+        for key, value in PROCESS_FREE_LOCAL_FS_CONF.items():
+            builder = builder.config(key, value)
     session = (
-        SparkSession.builder.master("local[2]")
+        builder.master("local[2]")
         .appName("reti-tests")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config(
