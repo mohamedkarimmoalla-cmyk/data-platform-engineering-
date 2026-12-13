@@ -174,6 +174,29 @@ def test_anomalies_are_excluded_from_baseline_updates(spark) -> None:
     assert merged["mean"] == pytest.approx(20.0)
 
 
+def test_persistent_level_shift_is_learnt(spark) -> None:
+    """A source whose readings move to a new level must not stay anomalous forever."""
+    from streaming.anomaly_detection.spark_detector import (
+        batch_statistics,
+        merge_baselines,
+        score_events,
+    )
+
+    zcfg, thresholds = _frames(spark)
+    baselines = spark.createDataFrame(
+        [("iot", "s1", "temperature_c", 200.0, 20.0, 1.0 * 199, None)], EMPTY_BASELINES
+    )
+    shifted = [("iot", "s1", "temperature_c", 30.0 + (i % 5) * 0.1) for i in range(40)]
+    for _ in range(12):
+        scored = score_events(_events(spark, shifted), baselines, zcfg, thresholds)
+        stats = batch_statistics(scored).collect()[0]
+        assert stats["b_count"] == 40  # the persistent deviation updates the baseline
+        baselines = merge_baselines(baselines, batch_statistics(scored), zcfg).localCheckpoint()
+    assert baselines.collect()[0]["mean"] > 28.0  # converged most of the way to ~30.2
+    final = score_events(_events(spark, shifted), baselines, zcfg, thresholds)
+    assert final.filter("z_severity IS NOT NULL").count() == 0
+
+
 def test_end_to_end_detection_on_generated_events(spark) -> None:
     """Generated traffic with injected anomalies: high recall, few false positives."""
     import json
@@ -194,8 +217,8 @@ def test_end_to_end_detection_on_generated_events(spark) -> None:
     scored = score_events(_events(spark, rows), baselines, zcfg, thresholds)
     baselines = merge_baselines(baselines, batch_statistics(scored), zcfg).localCheckpoint()
 
+    # a different seed (another run / producer process) simulates the same fleet
     test_gen = InfrastructureMetricsGenerator(GeneratorConfig(seed=22, anomaly_ratio=0.02))
-    test_gen.hosts = gen.hosts  # same fleet, same per-host baselines
     events = [json.loads(test_gen.next_record().value) for _ in range(5000)]
     labels = {i: e["attributes"].get("injected_anomaly") == "true" for i, e in enumerate(events)}
     rows = [(e["scenario"], e["source_id"], e["metric"], e["value"]) for e in events]

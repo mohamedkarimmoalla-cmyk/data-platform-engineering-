@@ -154,3 +154,19 @@ def test_config_validation() -> None:
         GeneratorConfig(min_lateness_s=10, max_lateness_s=5)
     with pytest.raises(ValueError):
         MixedWorkloadGenerator(scenarios=["iot", "nope"])
+
+
+@pytest.mark.parametrize("scenario", sorted(GENERATORS))
+def test_source_population_is_stable_across_seeds(scenario: str) -> None:
+    """Different runs / producer processes simulate the same sources with the same
+    profiles; only the readings differ (otherwise sources would shift level between runs)."""
+    first = GENERATORS[scenario](GeneratorConfig(seed=1))
+    second = GENERATORS[scenario](GeneratorConfig(seed=2))
+    population = {
+        name: value
+        for name, value in vars(first).items()
+        if name not in {"config", "rng", "population", "_recent"}
+    }
+    assert population
+    for name, value in population.items():
+        assert vars(second)[name] == value, name

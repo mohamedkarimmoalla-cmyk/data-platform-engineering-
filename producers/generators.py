@@ -53,6 +53,11 @@ class GeneratorConfig:
     anomaly_ratio: float = 0.0
     run_id: str | None = None
     seed: int | None = None
+    # Seed of the simulated source *population* (ids and per-source profiles). It is
+    # independent of ``seed`` so every run and every producer process simulates the same
+    # devices/services/merchants; otherwise a source would change its level between runs
+    # and the anomaly detector would (correctly) flag the shift.
+    population_seed: int = 7
 
     def __post_init__(self) -> None:
         for name in ("late_ratio", "duplicate_ratio", "malformed_ratio", "anomaly_ratio"):
@@ -100,6 +105,7 @@ class ScenarioGenerator(ABC):
     def __init__(self, config: GeneratorConfig | None = None) -> None:
         self.config = config or GeneratorConfig()
         self.rng = random.Random(self.config.seed)
+        self.population = random.Random(f"{self.scenario}:{self.config.population_seed}")
         self._recent: deque[GeneratedRecord] = deque(maxlen=256)
         self._setup()
 
@@ -222,12 +228,12 @@ class IotSensorGenerator(ScenarioGenerator):
                     "id": f"sensor-{i:04d}",
                     "site": site,
                     "region": region,
-                    "firmware": self.rng.choice(["2.4.1", "2.5.0", "3.0.2"]),
+                    "firmware": self.population.choice(["2.4.1", "2.5.0", "3.0.2"]),
                     # ~10% legacy sensors report Fahrenheit and epoch-millis timestamps.
-                    "legacy": self.rng.random() < 0.10,
-                    "temp": self.rng.gauss(21.0, 3.0),
-                    "humidity": self.rng.uniform(35.0, 60.0),
-                    "pressure": self.rng.gauss(1013.0, 4.0),
+                    "legacy": self.population.random() < 0.10,
+                    "temp": self.population.gauss(21.0, 3.0),
+                    "humidity": self.population.uniform(35.0, 60.0),
+                    "pressure": self.population.gauss(1013.0, 4.0),
                 }
             )
 
@@ -285,16 +291,17 @@ class AppActivityGenerator(ScenarioGenerator):
 
     def _setup(self) -> None:
         self.services = []
+        pop = self.population
         for i in range(40):
             name = self.SERVICES[i % len(self.SERVICES)]
             self.services.append(
                 {
                     "id": f"{name}-svc-{i:02d}",
-                    "region": self.rng.choice(["emea", "na", "apac"]),
-                    "version": f"1.{self.rng.randint(0, 9)}.{self.rng.randint(0, 20)}",
-                    "mu": math.log(self.rng.uniform(40.0, 220.0)),
-                    "auth_mu": math.log(self.rng.uniform(80.0, 160.0)),
-                    "render_mu": math.log(self.rng.uniform(150.0, 600.0)),
+                    "region": self.population.choice(["emea", "na", "apac"]),
+                    "version": f"1.{pop.randint(0, 9)}.{pop.randint(0, 20)}",
+                    "mu": math.log(self.population.uniform(40.0, 220.0)),
+                    "auth_mu": math.log(self.population.uniform(80.0, 160.0)),
+                    "render_mu": math.log(self.population.uniform(150.0, 600.0)),
                 }
             )
 
@@ -351,8 +358,10 @@ class FinancialTransactionGenerator(ScenarioGenerator):
                 {
                     "id": f"merchant-{i:04d}",
                     "category": category,
-                    "mu": mu + self.rng.gauss(0.0, 0.15),
-                    "country": self.rng.choice(["TN", "FR", "DE", "US", "GB", "JP", "BR", "IN"]),
+                    "mu": mu + self.population.gauss(0.0, 0.15),
+                    "country": self.population.choice(
+                        ["TN", "FR", "DE", "US", "GB", "JP", "BR", "IN"]
+                    ),
                 }
             )
 
@@ -388,10 +397,10 @@ class InfrastructureMetricsGenerator(ScenarioGenerator):
                     "id": f"host-{i:03d}",
                     "cluster": f"k8s-{['prod-a', 'prod-b', 'staging', 'batch'][i % 4]}",
                     "region": ["emea", "na", "apac"][i % 3],
-                    "cpu": self.rng.uniform(15.0, 55.0),
-                    "mem": self.rng.uniform(40.0, 70.0),
-                    "disk": self.rng.uniform(2.0, 12.0),
-                    "net": self.rng.uniform(50.0, 400.0),
+                    "cpu": self.population.uniform(15.0, 55.0),
+                    "mem": self.population.uniform(40.0, 70.0),
+                    "disk": self.population.uniform(2.0, 12.0),
+                    "net": self.population.uniform(50.0, 400.0),
                 }
             )
 

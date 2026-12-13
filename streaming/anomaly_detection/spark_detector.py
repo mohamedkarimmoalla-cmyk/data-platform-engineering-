@@ -193,18 +193,43 @@ def detect_anomalies(scored: DataFrame) -> DataFrame:
     return threshold_anomalies(scored).unionByName(zscore_anomalies(scored))
 
 
-def batch_statistics(scored: DataFrame) -> DataFrame:
-    """Per-key statistics of *normal* observations in the batch.
+def batch_statistics(
+    scored: DataFrame, level_shift_ratio: float = 0.5, level_shift_min_points: int = 10
+) -> DataFrame:
+    """Per-key statistics of the batch's observations that update the baseline.
 
-    Points flagged as anomalous are excluded so that injected spikes do not inflate the
-    baseline they are compared against.
+    * Normally only *normal* points are used: isolated spikes flagged by the z-score or a
+      threshold rule must not inflate the baseline they are compared against.
+    * **Level shift**: when at least ``level_shift_ratio`` of a key's (>=
+      ``level_shift_min_points``) observations in one batch are z-score outliers, the
+      deviation is persistent, not a spike: the source has a new normal level. The
+      z-flagged points are then included, otherwise the baseline would never adapt and
+      every later reading of that source would be flagged forever. (They are still
+      reported as anomalies for this batch; the capped effective count makes the baseline
+      converge to the new level within a few batches.)
+    * Threshold violations (absolute limits) never update the baseline.
     """
-    normal = scored.filter(F.col("z_severity").isNull() & F.col("threshold_limit").isNull())
-    return normal.groupBy(*KEY_COLUMNS).agg(
-        F.count(F.lit(1)).cast("double").alias("b_count"),
-        F.avg("value").alias("b_mean"),
-        (F.var_pop("value") * F.count(F.lit(1))).alias("b_m2"),
+    eligible = F.col("threshold_limit").isNull()
+    normal = eligible & F.col("z_severity").isNull()
+    stats = scored.groupBy(*KEY_COLUMNS).agg(
+        F.count(F.when(normal, 1)).cast("double").alias("n_normal"),
+        F.avg(F.when(normal, F.col("value"))).alias("mean_normal"),
+        F.var_pop(F.when(normal, F.col("value"))).alias("var_normal"),
+        F.count(F.when(eligible, 1)).cast("double").alias("n_all"),
+        F.avg(F.when(eligible, F.col("value"))).alias("mean_all"),
+        F.var_pop(F.when(eligible, F.col("value"))).alias("var_all"),
     )
+    shifted = (F.col("n_all") >= F.lit(level_shift_min_points)) & (
+        F.col("n_all") - F.col("n_normal") >= F.lit(level_shift_ratio) * F.col("n_all")
+    )
+    return stats.select(
+        *KEY_COLUMNS,
+        F.when(shifted, F.col("n_all")).otherwise(F.col("n_normal")).alias("b_count"),
+        F.when(shifted, F.col("mean_all")).otherwise(F.col("mean_normal")).alias("b_mean"),
+        F.when(shifted, F.col("var_all") * F.col("n_all"))
+        .otherwise(F.col("var_normal") * F.col("n_normal"))
+        .alias("b_m2"),
+    ).filter(F.col("b_count") > 0)
 
 
 def merge_baselines(
