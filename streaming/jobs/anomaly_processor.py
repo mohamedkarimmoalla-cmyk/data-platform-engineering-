@@ -64,15 +64,15 @@ class AnomalyBatchProcessor:
             "region",
             "run_id",
             "attributes",
-        ).persist()
+        )
+        # A stateless foreachBatch query is only invoked for micro-batches with new Silver
+        # files, so no emptiness check (an extra Spark job per batch) is needed.
+        t0_ms = int(started * 1000)
+        events_ctx = with_batch_context(events, batch_id, t0_ms)
+        baselines = self.spark.read.format("delta").load(self.baselines_path).cache()
+        scored = score_events(events_ctx, baselines, self.zscore_cfg, self.thresholds).persist()
+        new_baselines = None
         try:
-            if events.isEmpty():
-                return
-            t0_ms = int(started * 1000)
-            events_ctx = with_batch_context(events, batch_id, t0_ms)
-            baselines = self.spark.read.format("delta").load(self.baselines_path).cache()
-            baselines.count()
-            scored = score_events(events_ctx, baselines, self.zscore_cfg, self.thresholds).persist()
             anomalies = detect_anomalies(scored).select(*ANOMALY_COLUMNS)
             (
                 anomalies.write.format("delta")
@@ -96,6 +96,7 @@ class AnomalyBatchProcessor:
                 )
                 .cache()
             )
+            # materialise before overwriting the table the merge reads from
             key_count = new_baselines.count()
             (
                 new_baselines.coalesce(1)
@@ -105,23 +106,19 @@ class AnomalyBatchProcessor:
                 .option("txnVersion", batch_id)
                 .save(self.baselines_path)
             )
-            counts = {
-                r["severity"]: r["count"] for r in anomalies.groupBy("severity").count().collect()
-            }
             logger.info(
                 "anomaly batch processed",
                 extra={
                     "batch_id": batch_id,
                     "baseline_keys": key_count,
-                    "anomalies": counts,
                     "duration_ms": int((time.time() - started) * 1000),
                 },
             )
-            scored.unpersist()
-            new_baselines.unpersist()
-            baselines.unpersist()
         finally:
-            events.unpersist()
+            scored.unpersist()
+            baselines.unpersist()
+            if new_baselines is not None:
+                new_baselines.unpersist()
 
 
 def anomaly_count_by_label(anomalies: DataFrame) -> DataFrame:

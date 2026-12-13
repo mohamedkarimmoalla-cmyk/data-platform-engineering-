@@ -2,7 +2,8 @@
 
 All queries read the Silver Delta table as a stream (true medallion flow):
 
-* ``gold_<window>``        event-time window aggregates (tumbling + sliding), append mode
+* ``gold_window_aggregates`` every event-time window spec (tumbling + sliding) in one
+  query, append mode
 * ``anomaly_detection``    threshold + rolling z-score detection -> gold/anomalies
 * ``gold_anomaly_summary`` per-minute anomaly counts by scenario/detector/severity
 
@@ -21,7 +22,11 @@ from storage.delta_tables import TABLES, ensure_tables, optimize_and_vacuum, sta
 from streaming.anomaly_detection.core import AnomalyRules
 from streaming.jobs.anomaly_processor import AnomalyBatchProcessor
 from streaming.jobs.runtime import StreamLifecycle, build_spark, register_listener, start_in_pool
-from streaming.windows.aggregations import anomaly_summary, build_window_specs, windowed_aggregates
+from streaming.windows.aggregations import (
+    all_window_aggregates,
+    anomaly_summary,
+    build_window_specs,
+)
 
 logger = logging.getLogger("stream-analytics")
 
@@ -35,23 +40,21 @@ def start_analytics_queries(spark, settings: Settings) -> list:
     queries = []
 
     specs = build_window_specs(streaming.tumbling_window_list, streaming.sliding_window_list)
-    for spec in specs:
-        name = f"gold_{spec.label}"
-        queries.append(
-            start_in_pool(
-                spark,
-                name,
-                lambda spec=spec, name=name: (
-                    windowed_aggregates(silver, spec, streaming.gold_watermark)
-                    .writeStream.format("delta")
-                    .outputMode("append")
-                    .queryName(name)
-                    .option("checkpointLocation", lake.checkpoint(name))
-                    .trigger(processingTime=streaming.gold_trigger)
-                    .start(lake.gold_window_aggregates)
-                ),
-            )
+    queries.append(
+        start_in_pool(
+            spark,
+            "gold_window_aggregates",
+            lambda: (
+                all_window_aggregates(silver, specs, streaming.gold_watermark)
+                .writeStream.format("delta")
+                .outputMode("append")
+                .queryName("gold_window_aggregates")
+                .option("checkpointLocation", lake.checkpoint("gold_window_aggregates"))
+                .trigger(processingTime=streaming.gold_trigger)
+                .start(lake.gold_window_aggregates)
+            ),
         )
+    )
 
     rules = AnomalyRules.from_yaml(settings.anomaly.rules_path)
     anomaly_checkpoint = lake.checkpoint("anomaly_detection")

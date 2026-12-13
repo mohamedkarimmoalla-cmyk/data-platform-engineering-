@@ -161,3 +161,48 @@ def test_streaming_watermark_finalises_windows_and_drops_too_late_events(
     assert result[datetime(2026, 1, 1, 12, 0, 30)]["event_count"] == 1
     # the window of the newest event is still open (watermark 12:01:20 < 12:01:40)
     assert datetime(2026, 1, 1, 12, 1, 30) not in result
+
+
+def test_all_window_specs_run_in_one_streaming_query(spark, tmp_path: Path) -> None:
+    """The Gold job computes every window specification in a single streaming query."""
+    from streaming.windows.aggregations import WindowSpec, all_window_aggregates
+
+    source, sink = tmp_path / "in", tmp_path / "out"
+    source.mkdir()
+    schema = (
+        "event_id string, scenario string, event_type string, metric string, "
+        "source_id string, value double, event_time timestamp, is_late int"
+    )
+    stream = spark.readStream.schema(schema).option("maxFilesPerTrigger", 1).json(str(source))
+    specs = [WindowSpec("10 seconds"), WindowSpec("1 minute"), WindowSpec("1 minute", "30 seconds")]
+    agg = all_window_aggregates(stream, specs, "5 seconds")
+
+    def run_batch() -> None:
+        query = (
+            agg.writeStream.format("delta")
+            .outputMode("append")
+            .option("checkpointLocation", str(tmp_path / "chk"))
+            .trigger(availableNow=True)
+            .start(str(sink))
+        )
+        query.awaitTermination(120)
+
+    _write_batch(
+        source, "b1", [("a", "2026-01-01T12:00:01", 1.0), ("b", "2026-01-01T12:00:15", 2.0)]
+    )
+    run_batch()
+    _write_batch(source, "b2", [("c", "2026-01-01T12:03:00", 3.0)])  # closes all 12:00 windows
+    run_batch()
+    _write_batch(source, "b3", [("d", "2026-01-01T12:03:01", 4.0)])  # no-data/eviction batch
+    run_batch()
+
+    rows = spark.read.format("delta").load(str(sink)).collect()
+    by_spec: dict[str, dict[datetime, int]] = {}
+    for r in rows:
+        by_spec.setdefault(r["window_spec"], {})[r["window_start"]] = r["event_count"]
+    assert by_spec["tumbling_10s"][T0] == 1
+    assert by_spec["tumbling_10s"][datetime(2026, 1, 1, 12, 0, 10)] == 1
+    assert by_spec["tumbling_1m"][T0] == 2
+    # sliding 1m/30s: 12:00:01 and 12:00:15 both fall in [11:59:30,12:00:30) and [12:00,12:01)
+    assert by_spec["sliding_1m_every_30s"][datetime(2026, 1, 1, 11, 59, 30)] == 2
+    assert by_spec["sliding_1m_every_30s"][T0] == 2

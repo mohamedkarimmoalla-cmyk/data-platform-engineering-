@@ -6,6 +6,7 @@
   <pool name="silver"><schedulingMode>FIFO</schedulingMode><weight>3</weight><minShare>2</minShare></pool>
   <pool name="bronze"><schedulingMode>FIFO</schedulingMode><weight>2</weight><minShare>1</minShare></pool>
   <pool name="quarantine"><schedulingMode>FIFO</schedulingMode><weight>1</weight><minShare>0</minShare></pool>
+  <pool name="gold_window_aggregates"><schedulingMode>FIFO</schedulingMode><weight>1</weight><minShare>1</minShare></pool>
   <pool name="anomaly_detection"><schedulingMode>FIFO</schedulingMode><weight>2</weight><minShare>1</minShare></pool>
   <pool name="gold_anomaly_summary"><schedulingMode>FIFO</schedulingMode><weight>1</weight><minShare>0</minShare></pool>
 </allocations>
