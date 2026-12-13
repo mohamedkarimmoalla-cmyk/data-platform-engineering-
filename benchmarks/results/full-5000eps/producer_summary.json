@@ -1,0 +1,1 @@
+{"workers": 2, "per_scenario": {"iot": 189769, "app": 162142, "finance": 81166, "infra": 108564}, "sent": 541641, "valid": 541641, "duplicate": 0, "malformed": 0, "late": 0, "anomalies": 0, "undelivered_after_flush": 57117, "attempted": 541641, "delivered": 376028, "failed": 108579, "backpressure_waits": 0, "elapsed_s": 273.028, "achieved_rate": 1983.8, "run_id": "full-5000eps"}

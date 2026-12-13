@@ -86,6 +86,8 @@ def summary_table(results_dir: Path) -> str:
     ]
     for path in sorted(results_dir.glob("*/result.json")):
         r = json.loads(path.read_text())
+        if "latency_ms" not in r:  # e.g. recovery-test results share the directory
+            continue
         lat = r["latency_ms"]["steady_state"]
         rows.append(
             f"| {r['run_id']} | {r['workload']['target_rate_eps']:,.0f} "
